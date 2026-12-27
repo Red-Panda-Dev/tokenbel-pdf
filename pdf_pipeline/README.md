@@ -17,20 +17,22 @@ code | 01.2025 | 01.2024
 Business conventions:
 
 - `code` is the statutory report line code.
-- Date columns are normalized from Russian/Belarusian headers to `MM.YYYY`.
-- Values are integer thousands of BYN.
+- Date columns are normalized from Russian/Belarusian headers to `MM.YYYY` when normalization succeeds; native cleaning uses `date_N` placeholders on failure.
+- Values are integer thousands of BYN and are stored as strings in `CleanedTable` and XLSX cells.
 - Parenthesized values are negative.
-- Dash values are normalized to `0`.
+- Dash, empty, and unparseable numeric values are normalized to `0`.
 - Descriptor and OCR-only helper columns are removed.
+
+The native CLI applies business cleaning after `ProcessingFacade` returns validated tables. The wasm bridge returns raw `ReportTable` values and does not apply business cleaning or date normalization.
 
 ## Supported Report Types
 
 | CLI value | Business report | Example fixture |
 | --------- | --------------- | --------------- |
-| `balance_sheet` | Бухгалтерский баланс | `file122_balance_sheet.md` |
+| `balance_sheet` or `balance` | Бухгалтерский баланс | `file122_balance_sheet.md` |
 | `income_statement` or `income` | Отчет о прибылях и убытках | `file111_income_statement.md` |
-| `cashflow` or `cash_flow` | Отчет о движении денежных средств | `file133_cashflow.md` |
-| `statement_equity_changes` | Отчет об изменениях капитала | golden tests |
+| `statement_cash_flow`, `cash_flow`, or `cashflow` | Отчет о движении денежных средств | `file133_cashflow.md` |
+| `statement_equity_changes`, `equity`, or `capital` | Отчет об изменениях капитала | golden tests |
 
 ## Pipeline Stages
 
@@ -39,7 +41,7 @@ Business conventions:
 3. Extract markdown tables into `ReportTable` values.
 4. Validate financial tables using headers and code-like rows.
 5. Clean business rows by aligning the code column, removing blank OCR columns, skipping numbering rows, and normalizing dates/numbers.
-6. Export one flattened XLSX sheet and a JSON success/error contract.
+6. Export one flattened XLSX sheet and print a JSON success contract; runtime errors go to stderr.
 7. Optionally write stage artifacts for debugging.
 
 ## OCR Edge Cases Covered
@@ -89,14 +91,15 @@ Arguments:
 | Argument | Required | Description |
 | -------- | -------- | ----------- |
 | `--input-url <URL_OR_PATH>` | yes | PDF URL or path used as OCR input |
-| `--report-type <TYPE>` | no | Explicit report type; inferred from filename when omitted |
-| `--output-xlsx <PATH>` | no | XLSX destination; defaults to `<input_stem>_output.xlsx` |
+| `--report-type <TYPE>` | no | Explicit case-insensitive alias; any alias is inferred by substring match when omitted |
+| `--output-json <PATH>` | no | Path recorded in `SuccessContract.output_json`; defaults to `output.json`; no row-data file is written |
+| `--output-xlsx <PATH>` | no | XLSX destination; defaults to `<sanitized_stem>_output.xlsx` |
 | `--emit-stage-artifacts` | no | Writes OCR markdown, extracted tables, cleaned tables, and metadata |
-| `--emit-contract <PATH>` | no | Writes the JSON contract to a file; contract is also printed |
+| `--emit-contract <PATH>` | no | Writes the success JSON contract to a file; the contract is also printed |
 
 ## Stage Artifacts
 
-With `--emit-stage-artifacts`, the CLI writes `<input_stem>_artifacts/`:
+With `--emit-stage-artifacts`, the CLI writes `<output_stem>_artifacts/`:
 
 | File | Purpose |
 | ---- | ------- |
@@ -152,16 +155,23 @@ cargo run --features cli -- pipeline --input-url https://cetco-resurs.by/file133
 ## Development Notes
 
 - Rust toolchain is pinned to `1.94.0` in `rust-toolchain.toml`.
-- `ProcessingFacade` is the shared entry point for native CLI and wasm bridge.
+- `ProcessingFacade` is the shared extraction entry point for native CLI and wasm bridge; native cleaning is downstream, while wasm returns raw tables.
 - Models in `src/models/` are pure and must not own I/O.
 - OCR, PDF, scraper, and export boundaries live outside model types.
-- JSON contract changes must be reflected in `docs/cli-contract.md`.
+- Contract-type or runtime-behavior changes must be reflected in `docs/cli-contract.md` and the relevant tests.
 
 ## Exit Codes
 
+Current process behavior:
+
 | Code | Meaning |
 | ---- | ------- |
-| `0` | success |
-| `1` | usage error |
-| `2` | pipeline error |
-| `3` | provider/OCR error |
+| `0` | Success; `SuccessContract` JSON is printed. |
+| `1` | Runtime error after argument parsing, including report-type, credential, OCR, provider, or pipeline failures. |
+| `2` | Clap rejected command-line usage before command execution. |
+
+`ExitCode` separately declares `Success = 0`, `UsageError = 1`,
+`PipelineError = 2`, and `ProviderError = 3`. The current command path constructs
+only `Success`; runtime errors are mapped directly to code 1 by the binary.
+Runtime failures do not emit `FailureContract` JSON. See
+[`docs/cli-contract.md`](docs/cli-contract.md) for the complete contract.

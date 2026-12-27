@@ -1,51 +1,83 @@
 ---
 type: Domain Enum
 title: Report types
-description: The four supported Belarusian financial report kinds and their aliases.
-resource: pdf_pipeline/tbel-pdf/src/models/report_type.rs
-source_paths:
-  - pdf_pipeline/tbel-pdf/src/models/report_type.rs
-  - pdf_pipeline/docs/cli-contract.md
-  - pdf_pipeline/tbel-pdf/src/processing.rs
-  - README.md
-confidence: observed
+description: "The four supported Belarusian financial report kinds, aliases, and inference behavior."
+resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/src/models/report_type.rs
+tags: [domain, report-types, inference]
+generated: { by: "okf-knowledge/mistral-vibe", at: "2026-12-27T23:20:50Z" }
+sources:
+  - id: report-type-rs
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/src/models/report_type.rs
+    title: "ReportType variants, aliases, display, and filename inference"
+  - id: processing-rs
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/src/processing.rs
+    title: "Facade report-type options and BalanceSheet fallback"
+  - id: commands-pipeline-rs
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/src/commands/pipeline.rs
+    title: "CLI report-type resolution and failure behavior"
+  - id: cli-contract-doc
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/docs/cli-contract.md
+    title: "CLI report-type aliases and inference documentation"
+  - id: crate-readme
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/README.md
+    title: "Crate report-type aliases and fixture documentation"
+  - id: pipeline-readme
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/README.md
+    title: "Workspace report-type aliases and CLI guidance"
+  - id: readme
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/README.md
+    title: "Business context for supported Belarusian report types"
 ---
 
 # Report types
 
 The pipeline targets Belarusian individual accounting reports. `ReportType`
-(`src/models/report_type.rs`) enumerates the four supported kinds, each with a
-Russian label, a snake_case stem, and filename aliases [1].
+defines four variants, each with a Russian label, a snake-case display stem,
+and the exact aliases below.[^report-type-rs][^readme]
 
-## Variants
+## Variants and aliases
 
-| Variant                  | Russian                          | snake_case                  | Aliases                                            |
-|--------------------------|----------------------------------|-----------------------------|----------------------------------------------------|
-| `BalanceSheet`           | Баланс                           | `balance_sheet`             | `balance_sheet`, `balance`                         |
-| `IncomeStatement`        | Отчёт о прибылях и убытках       | `income_statement`          | `income_statement`, `income`                       |
-| `StatementCashFlow`      | Отчёт о движении денежных средств| `statement_cash_flow`       | `statement_cash_flow`, `cash_flow`, `cashflow`     |
-| `StatementEquityChanges` | Отчёт об изменениях капитала     | `statement_equity_changes`  | `statement_equity_changes`, `equity`, `capital`    |
+| Variant | Russian | Display stem | Code aliases |
+| --- | --- | --- | --- |
+| `BalanceSheet` | Баланс | `balance_sheet` | `balance_sheet`, `balance` |
+| `IncomeStatement` | Отчёт о прибылях и убытках | `income_statement` | `income_statement`, `income` |
+| `StatementCashFlow` | Отчёт о движении денежных средств | `statement_cash_flow` | `statement_cash_flow`, `cash_flow`, `cashflow` |
+| `StatementEquityChanges` | Отчёт об изменениях капитала | `statement_equity_changes` | `statement_equity_changes`, `equity`, `capital` |
 
-(From [1].)
+`Display` emits the display stem. `FromStr` accepts a case-insensitive exact
+alias; `try_from_filename` lowercases the input and accepts the first variant
+whose any alias occurs as a substring, so matching is not limited to the four
+display stems.[^report-type-rs]
 
-## Inference
+## Resolution by entrypoint
 
-Report type is inferred from the document id / URL filename via
-`ReportType::try_from_filename`, matching one of the snake_case stems above [3].
-If inference fails, `ProcessingFacade` falls back to `BalanceSheet` unless an
-explicit type was supplied via `ProcessingOptions` [3]. The CLI requires the URL
-filename to contain one of these stems [2].
+The native CLI tries `--report-type` first, then `try_from_filename` on the
+input string, and returns `PipelineError::ParseError` if both fail. It always
+passes an explicit type to the facade and does not use the facade fallback.[^commands-pipeline-rs][^processing-rs]
+
+Library callers of `ProcessingFacade` can instead supply
+`ProcessingOptions.report_type`; when absent, the facade calls
+`try_from_filename` on `document_id` and finally defaults to `BalanceSheet`.[^processing-rs]
+See [ProcessingFacade](../pipeline/processing-facade.md) and
+[CLI JSON contract](../contracts/cli-json-contract.md) for those distinct paths.
+
+## Documentation alignment
+
+The crate README, workspace README, and CLI document now use the exact
+`VARIANTS` aliases and describe input-substring inference, matching the
+executable enum and command resolver.[^crate-readme][^pipeline-readme][^cli-contract-doc][^readme][^report-type-rs][^commands-pipeline-rs]
 
 ## Relationships
 
-* Part of the [domain models](/contracts/domain-models.md).
-* Surfaced in the [CLI JSON contract](/contracts/cli-json-contract.md)
-  `report_type` field (snake_case).
-* Output is shaped by the [normalization rules](/domain/normalization-rules.md).
+- [Domain models](../contracts/domain-models.md) includes `ReportType` in the
+  shared data vocabulary.
+- [Normalization rules](./normalization-rules.md) defines the output conventions
+  applied after a report type has been selected.
 
-# Citations
-
-[1] `pdf_pipeline/tbel-pdf/src/models/report_type.rs` — `ReportType`, `VARIANTS`, descriptors, `try_from_filename`.
-[2] `pdf_pipeline/docs/cli-contract.md` — `pipeline` report-type inference from URL.
-[3] `pdf_pipeline/tbel-pdf/src/processing.rs` — `ProcessingOptions.report_type` and fallback.
-[4] `README.md` — supported reports context.
+[^report-type-rs]: ReportType variants, aliases, display, and filename inference
+[^processing-rs]: Facade report-type options and BalanceSheet fallback
+[^commands-pipeline-rs]: CLI report-type resolution and failure behavior
+[^cli-contract-doc]: CLI report-type aliases and inference documentation
+[^crate-readme]: Crate report-type aliases and fixture documentation
+[^pipeline-readme]: Workspace report-type aliases and CLI guidance
+[^readme]: Business context for supported Belarusian report types

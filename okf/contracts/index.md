@@ -1,6 +1,6 @@
 # Contracts
 
-Stable, externally visible agreements: the CLI JSON output and the shared domain data vocabulary.
+Stable data vocabulary and observable native CLI agreements.
 
-* [CLI JSON contract](cli-json-contract.md) - exit codes, success/failure shapes, and error codes.
-* [Domain models](domain-models.md) - the pure data types shared across targets and tests.
+- [CLI JSON contract](cli-json-contract.md) — CLI contract types and the actual native command behavior for inputs, outputs, errors, and exit codes.
+- [Domain models](domain-models.md) — Pure data types and pipeline errors shared across native, wasm, and test targets.

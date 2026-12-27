@@ -11,7 +11,7 @@ tokenbel-pdf/
 ├── ARCHITECTURE.md              # Authoritative architecture and invariants
 ├── README.md                    # Business overview and normalization rules
 ├── AGENTS.md                    # This global guide
-├── okf/                         # Agent-traversable OKF v0.1 knowledge docs
+├── okf/                         # Agent-traversable OKF v0.3 knowledge docs
 └── pdf_pipeline/                # Cargo workspace root; all Rust code and tests
     ├── AGENTS.md                # Workspace/build/test guidance
     ├── docs/cli-contract.md     # Stable CLI JSON contract
@@ -26,12 +26,12 @@ tokenbel-pdf/
 
 ## Architecture and boundaries
 
-- Main dependency direction: CLI/wasm entrypoints → `ProcessingFacade` + `report_cleaning` → pipeline modules + adapters → pure models.
-- `pdf_pipeline/tbel-pdf/src/models/` is pure domain data. Do not add HTTP, filesystem, Tokio, scraper, or PDF-reader logic there.
+- Shared extraction direction: CLI/wasm entrypoints → `ProcessingFacade` → markdown/table extraction → pure models. Native CLI then applies `report_cleaning` and date normalization; wasm returns raw tables.
+- `pdf_pipeline/tbel-pdf/src/models/` is pure domain data. Do not add HTTP, filesystem, Tokio, scraper, PDF-reader, CLI, or wasm-bridge logic there.
 - External OCR must stay behind `OcrProvider` in `src/ocr.rs`; offline tests use mock/stub providers.
-- `ProcessingFacade` in `src/processing.rs` is the shared orchestration path for CLI and wasm callers.
+- `ProcessingFacade` in `src/processing.rs` is the shared extraction path for CLI and wasm callers; business cleaning is downstream.
 - Native CLI code is feature-gated with `cli`; wasm32 is library-only and rejects `cli` at compile time.
-- CLI JSON output is a contract. If `src/contract/mod.rs` changes, update `pdf_pipeline/docs/cli-contract.md` and contract tests together.
+- CLI contract types and runtime behavior are documentation contracts. Changes to `src/contract/mod.rs`, `src/bin/tbel-pdf.rs`, or command behavior require updates to `pdf_pipeline/docs/cli-contract.md` and the relevant tests together.
 
 ## Context routing
 
@@ -50,7 +50,7 @@ Read only when the task touches that area:
 - Keep the crate unified. Do not split `tbel-pdf` into separate core/adapters/cli crates unless the architecture docs are intentionally rewritten.
 - Prefer the smallest relevant subtree: workspace/build changes in `pdf_pipeline/`, crate code in `pdf_pipeline/tbel-pdf/`, regression data in `pdf_pipeline/tests/`.
 - Do not commit generated outputs from `pdf_pipeline/tests/output/`, `target/`, or `.osgrep/`.
-- `okf/` is generated knowledge documentation; keep concept docs citation-backed and in sync with code.
+- `okf/` is generated knowledge documentation; keep concept docs backed by `sources[]` and footnotes and in sync with code.
 
 ## Validation
 
@@ -67,7 +67,16 @@ bash ci-check.sh
 
 ## Repository-specific gotchas
 
-- `pdf_pipeline/tbel-pdf/src/adapters/mod.rs` re-exports top-level modules for compatibility; canonical implementations are `src/ocr.rs`, `src/pdf.rs`, `src/date.rs`, etc.
+- `pdf_pipeline/tbel-pdf/src/adapters/mod.rs` contains legacy re-exports but is not declared in `src/lib.rs`; canonical implementations are the top-level modules such as `src/ocr.rs`, `src/pdf.rs`, and `src/date.rs`.
 - The crate publishes both `cdylib` and `rlib`; changing crate types affects wasm consumers.
 - Golden regression files are paired `.json` + `.xlsx` baselines under `pdf_pipeline/tests/golden/` and should change only intentionally.
 - `--features cli` is required for CLI builds and workspace integration tests.
+
+<!-- okf-knowledge:start -->
+
+## Open Knowledge Format (OKF)
+
+- Before changing a documented domain, read `okf/index.md` and its relevant concepts. Update the bundle for material changes to rules, workflows, APIs, schemas, boundaries or operational playbooks.
+- For bundle edits use the `okf-knowledge` skill: preserve concept IDs and validate sources, links, indexes and the change log.
+
+<!-- okf-knowledge:end -->

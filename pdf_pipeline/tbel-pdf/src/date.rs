@@ -22,7 +22,8 @@ const MAX_RETRIES: u8 = 3;
 
 #[derive(Debug, Clone)]
 pub struct DateNormalizerConfig {
-    /// Optional Mistral API key. If None, date normalization falls back to rule-based logic.
+    /// Optional Mistral API key. If None, the adapter returns the original header;
+    /// asynchronous cleaning then applies its `date_N` fallback.
     pub api_key: Option<String>,
     /// Model identifier for date normalization (e.g., "mistral-small-latest").
     pub model: String,
@@ -41,11 +42,11 @@ impl Default for DateNormalizerConfig {
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 pub trait DateNormalizer: Send + Sync {
-    /// Normalize a date header to MM.YYYY format.
+    /// Normalize a date header to MM.YYYY format when possible.
     ///
     /// # Errors
-    /// Returns `DateError` only when execution-level failures happen.
-    /// Parsing failures from the model return the original header.
+    /// Implementations may return `DateError`, which asynchronous cleaning maps to `date_N`.
+    /// The Mistral adapter returns the original header after retries are exhausted.
     async fn normalize_header(&self, header: &str) -> Result<String, DateError>;
 }
 
@@ -318,7 +319,7 @@ impl DateNormalizer for RuleBasedDateNormalizer {
             header = %header,
             attempts = MAX_RETRIES,
             last_error = ?last_error,
-            "All date header normalization attempts failed, returning None to signal fallback"
+            "All date header normalization attempts failed, returning original header to signal fallback"
         );
 
         Ok(header.to_string())

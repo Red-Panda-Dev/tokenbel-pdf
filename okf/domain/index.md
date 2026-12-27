@@ -1,6 +1,6 @@
 # Domain
 
-Business concepts the pipeline operates on.
+Business concepts and output conventions for Belarusian financial reports.
 
-* [Report types](report-types.md) - the four supported Belarusian financial report kinds.
-* [Normalization rules](normalization-rules.md) - the stable output format for codes, dates, and values.
+- [Normalization rules](normalization-rules.md) — Business output conventions and their conditional enforcement in native cleaning paths.
+- [Report types](report-types.md) — The four supported Belarusian financial report kinds, aliases, and inference behavior.

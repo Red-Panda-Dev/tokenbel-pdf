@@ -51,7 +51,7 @@ pub struct SuccessContract {
     pub column_count: usize,
 }
 
-/// Failure contract emitted by CLI on processing failure.
+/// Failure contract type for machine-readable reporting; not constructed by the current binary.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FailureContract {
     /// Error code for machine-readable error handling.

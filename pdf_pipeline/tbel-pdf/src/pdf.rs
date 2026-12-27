@@ -1,4 +1,4 @@
-//! PDF input adapter using lopdf for reading PDF files.
+//! PDF input adapter for reading files into `PdfInput` values.
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;

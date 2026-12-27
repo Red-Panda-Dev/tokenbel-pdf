@@ -1,52 +1,68 @@
 ---
 type: Build Configuration
 title: Target and feature boundaries
-description: Native/wasm target boundaries, the cli feature, and crate types.
-resource: pdf_pipeline/tbel-pdf/Cargo.toml
-source_paths:
-  - pdf_pipeline/tbel-pdf/Cargo.toml
-  - pdf_pipeline/tbel-pdf/src/lib.rs
-  - ARCHITECTURE.md
-  - AGENTS.md
-confidence: observed
+description: "Native and wasm target boundaries, CLI feature gating, crate types, and validation."
+resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/Cargo.toml
+tags: [build, native, wasm]
+generated: { by: "okf-knowledge/mistral-vibe", at: "2026-12-27T23:04:54Z" }
+sources:
+  - id: cargo-toml
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/Cargo.toml
+    title: "Crate types, features, target dependencies, and binary gate"
+  - id: lib-rs
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/src/lib.rs
+    title: "Compile-time wasm guard and target-gated modules"
+  - id: commands-mod
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/src/commands/mod.rs
+    title: "CLI-only command declarations"
+  - id: ocr-rs
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/src/ocr.rs
+    title: "Target-specific async trait attributes on OCR providers"
+  - id: agents-md
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/AGENTS.md
+    title: "Repository toolchain and validation guidance"
+  - id: rust-toolchain-toml
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/rust-toolchain.toml
+    title: "Pinned Rust toolchain and components"
+  - id: ci-check-sh
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/ci-check.sh
+    title: "Native, wasm, smoke, and optional coverage validation matrix"
+  - id: architecture
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/ARCHITECTURE.md
+    title: "Documented target and feature invariants"
 ---
 
 # Target and feature boundaries
 
-The crate `tbel-pdf` is unified: it builds as `rlib` (library) and `cdylib`
-(wasm), with a `cli` feature gating the native binary [1][3]. Changing crate
-types affects wasm consumers [4].
+`tbel-pdf` remains one crate producing `rlib` and `cdylib` artifacts. The
+default feature set is empty; `cli` enables Clap, tracing-subscriber,
+rust_xlsxwriter, and Tokio, and the native binary requires that feature.[^cargo-toml]
 
-## Native vs wasm
+## Native and wasm
 
-* **Native (default)** - full library + CLI. The binary has
-  `required-features = ["cli"]` [1].
-* **wasm32** - library-only. A `compile_error!` in `src/lib.rs` rejects
-  `feature = "cli"` on `wasm32` [2]:
-  ```rust
-  #[cfg(all(feature = "cli", target_arch = "wasm32"))]
-  compile_error!("The 'cli' feature is not supported on wasm32...");
-  ```
-* Module visibility is `cfg`-gated: `contract` and `commands` are
-  `cfg(not(target_arch = "wasm32"))`; `wasm_bridge` is
-  `cfg(target_arch = "wasm32")` [2].
+- **Native:** the library and feature-gated CLI are available. `commands` is
+  target-gated in `lib.rs`, and its contents are additionally gated on `cli`.[^lib-rs][^commands-mod]
+- **wasm32:** the library is available without `cli`; a `compile_error!`
+  rejects the combination. `wasm_bridge` is wasm-only, while `contract` and
+  `commands` are excluded by target gates.[^lib-rs]
+- **XLSX:** native `rust_xlsxwriter` is optional through `cli`; wasm has a
+  non-optional target dependency with the `wasm` feature for bridge export.[^cargo-toml]
+- **OCR traits:** target-specific `async_trait` attributes use `?Send` on wasm32
+  and the default native attribute elsewhere.[^ocr-rs]
+
+The target rules enforce the [dependency invariants](../architecture/dependency-invariants.md)
+and isolate the [OCR provider boundary](../pipeline/ocr-provider-boundary.md),
+consistent with the documented target invariants.[^architecture]
+The native-only contract types are detailed in [CLI JSON contract](../contracts/cli-json-contract.md).
 
 ## Toolchain
 
-Rust toolchain is pinned to `1.94.0` in `pdf_pipeline/rust-toolchain.toml`; do
-not change it casually [4].
-
-## Target-specific dependencies
-
-`Cargo.toml` declares target-specific dependencies so native and wasm builds
-share the same crate under different platform constraints [1][3]. OCR and date
-adapters use `#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]` to match
-the single-threaded wasm runtime (see
-[OCR provider boundary](/pipeline/ocr-provider-boundary.md)).
+`rust-toolchain.toml` pins Rust 1.94.0 with rustfmt and Clippy, and the crate
+declares `rust-version = "1.94"`.[^rust-toolchain-toml][^cargo-toml][^agents-md]
 
 ## Validation
 
-From `pdf_pipeline/` [4]:
+Run from `pdf_pipeline/`:[^ci-check-sh]
 
 ```bash
 cargo fmt --all --check
@@ -55,16 +71,15 @@ cargo test --workspace --features cli
 bash ci-check.sh
 ```
 
-`--features cli` is required for CLI builds and workspace integration tests [4].
+`ci-check.sh` checks the native library and CLI, wasm library and test
+compilation, and runs the worker smoke test when `wasm-bindgen` and Node are
+installed. Coverage is optional and requires `cargo-llvm-cov`.[^ci-check-sh]
 
-## Relationships
-
-* Enforces the [dependency invariants](/architecture/dependency-invariants.md).
-* Gates the [CLI JSON contract](/contracts/cli-json-contract.md) to native.
-
-# Citations
-
-[1] `pdf_pipeline/tbel-pdf/Cargo.toml` — crate types, `cli` feature, target deps.
-[2] `pdf_pipeline/tbel-pdf/src/lib.rs` — `compile_error!` and `cfg` module gates.
-[3] `ARCHITECTURE.md` — §2 target boundary and §5 invariants.
-[4] `AGENTS.md` — toolchain pin, crate-type warning, validation commands.
+[^cargo-toml]: Crate types, features, target dependencies, and binary gate
+[^lib-rs]: Compile-time wasm guard and target-gated modules
+[^commands-mod]: CLI-only command declarations
+[^ocr-rs]: Target-specific async trait attributes on OCR providers
+[^agents-md]: Repository toolchain and validation guidance
+[^rust-toolchain-toml]: Pinned Rust toolchain and components
+[^ci-check-sh]: Native, wasm, smoke, and optional coverage validation matrix
+[^architecture]: Documented target and feature invariants

@@ -1,5 +1,5 @@
 # Build
 
-How the unified crate is compiled across native and wasm targets.
+Concepts describing how the unified crate is compiled and validated across targets.
 
-* [Target and feature boundaries](target-feature-boundaries.md) - `cli` feature, wasm32 gating, and crate types.
+- [Target and feature boundaries](target-feature-boundaries.md) — Native and wasm target boundaries, CLI feature gating, crate types, and validation.

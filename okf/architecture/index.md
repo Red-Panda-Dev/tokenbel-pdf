@@ -1,6 +1,6 @@
 # Architecture
 
-Concepts describing the logical system shape and the rules that constrain it.
+Concepts describing current module dependencies and the rules that constrain them.
 
-* [System architecture](system-architecture.md) - layers, entrypoints, and the shared processing facade.
-* [Dependency direction and invariants](dependency-invariants.md) - enforced boundaries between models, adapters, CLI, and wasm.
+- [Dependency direction and invariants](dependency-invariants.md) — Enforced and conventional boundaries between entrypoints, extraction, cleaning, adapters, models, CLI, and wasm targets.
+- [System architecture](system-architecture.md) — Current module dependencies and the distinct native CLI and wasm data flows.

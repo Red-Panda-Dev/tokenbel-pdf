@@ -1,76 +1,91 @@
 ---
 type: Process
 title: Table extraction and validation
-description: Parsing markdown tables into ReportTable candidates and filtering financial ones.
-resource: pdf_pipeline/tbel-pdf/src/table_extraction.rs
-source_paths:
-  - pdf_pipeline/tbel-pdf/src/table_extraction.rs
-  - pdf_pipeline/tbel-pdf/src/report_cleaning.rs
-  - pdf_pipeline/tbel-pdf/src/lib.rs
-  - pdf_pipeline/README.md
-confidence: observed
+description: "Markdown table candidate extraction, page-continuation merging, and financial-table validation."
+resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/src/table_extraction.rs
+tags: [pipeline, tables, ocr]
+generated: { by: "okf-knowledge/mistral-vibe", at: "2026-12-27T23:04:54Z" }
+sources:
+  - id: table-extraction-rs
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/src/table_extraction.rs
+    title: "Candidate parsing, continuation merging, and validity predicates"
+  - id: processing-rs
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/src/processing.rs
+    title: "Candidate filtering and NoFinancialTablesFound behavior"
+  - id: ocr-rs
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/src/ocr.rs
+    title: "OCR table-block selection and page joining"
+  - id: report-cleaning-rs
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/src/report_cleaning.rs
+    title: "Downstream cleaning and its distinct strict code predicate"
+  - id: lib-rs
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/src/lib.rs
+    title: "Public extraction function re-exports"
+  - id: pipeline-readme
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/README.md
+    title: "Workspace pipeline-stage overview"
+  - id: balance-fixture
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tests/fixtures/ocr/buh_balans_2kv_2026.md
+    title: "Committed OCR fixture with a page-boundary totals block"
+  - id: pipeline-tests-rs
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/tests/pipeline.rs
+    title: "Page-boundary and fixture regression tests"
 ---
 
 # Table extraction and validation
 
-Two related stages sit between OCR markdown and the cleaned business output:
-candidate extraction/validation (`src/table_extraction.rs`) and business-level
-cleaning (`src/report_cleaning.rs`) [1][2][3].
+Candidate extraction and validity filtering turn preprocessed OCR markdown into
+`ReportTable` values. Business cleaning is a separate downstream stage documented
+in [report cleaning](./report-cleaning.md).[^table-extraction-rs][^processing-rs][^report-cleaning-rs][^pipeline-readme]
 
 ## Candidate extraction
 
-`extract_table_candidates_from_markdown` parses preprocessed markdown into
-`ReportTable` candidates; `is_valid_financial_table` filters for tables that look
-like financial statements (headers, code-like rows, dimensions) [1][4]. Both are
-re-exported from `src/lib.rs` [3].
+`extract_table_candidates_from_markdown` parses markdown blocks into candidates.
+The HTML `extract_table_candidates` variant uses `scraper` natively and has an
+empty wasm stub; both extraction functions and `is_valid_financial_table` are
+re-exported from `lib.rs`.[^table-extraction-rs][^lib-rs]
+Mistral response parsing keeps only `type == "table"` blocks and joins page and
+block content with blank lines, which determines the blocks seen by this stage.[^ocr-rs]
 
-### Page-boundary continuation merging
+## Validation
 
-Mistral OCR emits table blocks per page (`src/ocr.rs` joins page blocks with
-blank lines), so a table split across pages arrives as an orphan markdown block
-containing only the rows at the top of the next page (e.g. balance-sheet totals
-290/300) with no repeated financial header. Such a block fails
-`is_valid_financial_table` on its own and would be silently dropped [1][5].
+`is_valid_financial_table` rejects tables with fewer than three columns or
+fewer than three data rows. It then accepts a recognized financial header or at
+least three code-like rows. Its extraction-level `is_code_like` counts ASCII
+digits anywhere in a cell and accepts counts of two or three; this is distinct
+from the stricter all-digits predicate used during business cleaning.[^table-extraction-rs][^report-cleaning-rs]
 
-`parse_markdown_tables` therefore flushes each block through `flush_table_rows`,
-which appends a block to the previous table when `is_continuation_fragment`
-holds: a previous table exists, the block has no financial header row, and its
-first row contains a code-like cell (2-3 digits). A block that repeats a
-financial header (e.g. the liabilities section on page 2) starts its own table
-[1].
+Filtering occurs in `ProcessingFacade`, not inside the predicate. Empty
+candidates or zero valid tables produce `PipelineError::NoFinancialTablesFound`,
+so an unmerged block is not invariably dropped silently.[^processing-rs]
 
-If no candidates survive, `ProcessingFacade` returns
-`PipelineError::NoFinancialTablesFound` (see
-[ProcessingFacade](/pipeline/processing-facade.md)).
+## Page-boundary continuation merging
 
-## Business cleaning
+`flush_table_rows` appends a block to the previous candidate when all of these
+hold: a previous candidate exists, the block has no financial header row, and
+its first row contains an extraction-level code-like cell. A repeated financial
+header starts a new table; an orphan block without a predecessor can still be
+built as a standalone candidate.[^table-extraction-rs]
 
-`src/report_cleaning.rs` turns a `ProcessingResult` into `CleanedTable` values
-(headers + string rows) ready for XLSX/JSON export [2][4]. Observed helpers [2]:
-
-* `clean_report_tables` / `clean_report_tables_with_normalizer` - entry points.
-* `align_code_column` / `is_code_column` / `code_digits` - detect and align the
-  numeric line-code column (2-3 ASCII digits).
-* `remove_blank_columns` - drop OCR-introduced empty columns.
-* `normalize_date_header` - month-name fallback mapping to `MM.YYYY`.
-* `parse_belarusian_integer` - normalize numeric values.
-* `prepare_tables_debug` / `PreparedTableDebug` - intermediate debug shape.
-
-Date header normalization can delegate to the
-[date normalization](/pipeline/date-normalization.md) adapter; the rule-based
-`normalize_date_header` provides an offline fallback [2].
+The committed balance-sheet fixture contains header-less totals rows 290/300
+after a blank line, followed by a new liabilities header. The integration test
+verifies that the totals merge into assets while the liabilities section remains
+intact.[^balance-fixture][^pipeline-tests-rs]
 
 ## Relationships
 
-* Consumes output of [ProcessingFacade orchestration](/pipeline/processing-facade.md).
-* Uses [date normalization](/pipeline/date-normalization.md) for headers.
-* Output feeds the [CLI contract](/contracts/cli-json-contract.md) XLSX/JSON
-  export and conforms to [normalization rules](/domain/normalization-rules.md).
+- [ProcessingFacade](./processing-facade.md) invokes extraction and performs
+  validity filtering.
+- [OCR provider boundary](./ocr-provider-boundary.md) determines the markdown
+  blocks supplied to extraction.
+- [Report cleaning](./report-cleaning.md) consumes the validated tables and
+  applies the separate business-code and normalization rules.
 
-# Citations
-
-[1] `pdf_pipeline/tbel-pdf/src/table_extraction.rs` — candidate extraction and validation.
-[2] `pdf_pipeline/tbel-pdf/src/report_cleaning.rs` — `CleanedTable` and cleaning helpers.
-[3] `pdf_pipeline/tbel-pdf/src/lib.rs` — public re-exports.
-[4] `pdf_pipeline/README.md` — pipeline stage descriptions and stage artifacts.
-[5] `pdf_pipeline/tests/fixtures/ocr/buh_balans_2kv_2026.md` — real OCR fixture with a page-boundary split (rows 290/300 as an orphan block); regression-tested in `pdf_pipeline/tbel-pdf/tests/pipeline.rs` (`test_page_boundary_balance_sheet_keeps_totals_rows_290_and_300`).
+[^table-extraction-rs]: Candidate parsing, continuation merging, and validity predicates
+[^processing-rs]: Candidate filtering and NoFinancialTablesFound behavior
+[^ocr-rs]: OCR table-block selection and page joining
+[^report-cleaning-rs]: Downstream cleaning and its distinct strict code predicate
+[^lib-rs]: Public extraction function re-exports
+[^pipeline-readme]: Workspace pipeline-stage overview
+[^balance-fixture]: Committed OCR fixture with a page-boundary totals block
+[^pipeline-tests-rs]: Page-boundary and fixture regression tests

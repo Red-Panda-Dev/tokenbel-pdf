@@ -1,59 +1,88 @@
 ---
 type: Adapter
 title: Date normalization
-description: Adapter that converts Russian/Belarusian date headers to MM.YYYY.
-resource: pdf_pipeline/tbel-pdf/src/date.rs
-source_paths:
-  - pdf_pipeline/tbel-pdf/src/date.rs
-  - pdf_pipeline/tbel-pdf/src/report_cleaning.rs
-  - README.md
-confidence: observed
+description: "Mistral-backed date adaptation and the distinct synchronous and asynchronous cleaning fallbacks."
+resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/src/date.rs
+tags: [dates, mistral, fallback]
+generated: { by: "okf-knowledge/mistral-vibe", at: "2026-12-27T23:20:50Z" }
+sources:
+  - id: date-rs
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/src/date.rs
+    title: "DateNormalizer, Mistral-backed adapter, retries, cache, and stub"
+  - id: report-cleaning-rs
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/src/report_cleaning.rs
+    title: "Synchronous month mapping and asynchronous date fallback"
+  - id: commands-pipeline-rs
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/src/commands/pipeline.rs
+    title: "Production CLI date-normalizer construction and async cleaning"
+  - id: date-prompt
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/prompts/financial_date_extraction.txt
+    title: "Mistral date-extraction prompt and output rules"
+  - id: wasm-bridge-rs
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/pdf_pipeline/tbel-pdf/src/wasm_bridge.rs
+    title: "Wasm path without date normalization"
+  - id: readme
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/README.md
+    title: "Business MM.YYYY output convention"
+  - id: architecture
+    resource: https://github.com/Red-Panda-Dev/tokenbel-pdf/blob/main/ARCHITECTURE.md
+    title: "Architecture guidance aligned with executable date behavior"
 ---
 
 # Date normalization
 
-Date normalization converts Russian/Belarusian financial date headers (e.g.
-month names, period phrases) into the stable `MM.YYYY` format required by the
-normalized output contract [1][3].
+Date normalization is intended to turn Russian/Belarusian financial headers
+into `MM.YYYY`. The current implementation has two distinct cleaning paths and
+a Mistral-backed adapter whose historical name can be misleading.[^readme][^date-rs][^report-cleaning-rs]
 
-## Trait
+## Trait and implementations
 
-```rust
-pub trait DateNormalizer: Send + Sync {
-    async fn normalize_header(&self, header: &str) -> Result<String, DateError>;
-}
-```
+`DateNormalizer` defines async `normalize_header`, using `async_trait(?Send)`
+on wasm32 and the default attribute natively.[^date-rs]
 
-(From [1].) Parsing failures from the model return the original header rather
-than an `Err`; `DateError` is reserved for execution-level failures [1].
+- `RuleBasedDateNormalizer` is Mistral-backed despite its historical name. It
+  uses `prompts/financial_date_extraction.txt`, an in-memory cache, and at most
+  three request attempts.[^date-rs][^date-prompt]
+- Native `new()` reads `MISTRAL_API_KEY` and `MISTRAL_DATE_MODEL`;
+  `with_config` and `with_model` accept explicit configuration. The production
+  CLI uses `with_model(api_key, "mistral-large-latest")` and then calls the
+  asynchronous cleaner.[^date-rs][^commands-pipeline-rs]
+- `StubDateNormalizer` returns configured mappings and otherwise passes the
+  original header through for deterministic tests.[^date-rs]
 
-## Implementations
+## Adapter behavior
 
-* `RuleBasedDateNormalizer` - the canonical implementation despite the
-  historical name. Uses a Mistral chat completion with the
-  `prompts/financial_date_extraction.txt` template (up to `MAX_RETRIES = 3`),
-  with an in-memory cache. Falls back to rule-based logic when no API key is
-  configured [1]. Env: `MISTRAL_API_KEY`, `MISTRAL_DATE_MODEL` (defaults to
-  `mistral-large-latest`) [1].
-* `StubDateNormalizer` - offline test double [1].
+Empty headers return empty. Without an API key, the adapter caches and returns
+the original header unchanged. With a key, invalid model output or request
+errors are retried up to `MAX_RETRIES = 3`; after exhaustion, the public
+`normalize_header` method returns `Ok(original_header)` rather than propagating
+the request error. `DateError::Parse` is used by the request layer and by test
+doubles.[^date-rs]
 
-## Rule-based fallback
+## Cleaning fallbacks are different
 
-`normalize_date_header(header, fallback_index)` in `report_cleaning.rs` maps
-Russian month-name stems (`январ` → `01`, `феврал` → `02`, …) and otherwise
-synthesizes a header from the fallback index [2]. This is the offline path used
-when the adapter has no API key, keeping tests deterministic.
+- Synchronous `clean_report_tables` calls `normalize_date_header` in
+  `report_cleaning.rs`: a recognized month plus four-digit year becomes
+  `MM.YYYY`; anything else becomes `date_<fallback_index>`.[^report-cleaning-rs]
+- Asynchronous `clean_report_tables_with_normalizer` accepts only valid
+  `MM.YYYY` from the adapter. Invalid output or `Err` becomes `date_<index>`;
+  it does not call the synchronous month mapper. Thus a no-key adapter returns
+  the raw header and the async cleaner emits `date_<index>`.[^report-cleaning-rs][^date-rs]
+- The wasm bridge does not invoke either cleaning path or date normalization.[^wasm-bridge-rs]
 
-## Relationships
+See [report cleaning](./report-cleaning.md) and
+[normalization rules](../domain/normalization-rules.md) for output scope.
 
-* Used by [table extraction / report cleaning](/pipeline/table-extraction.md).
-* Implements the [normalization rules](/domain/normalization-rules.md) for the
-  `MM.YYYY` column format.
-* Errors are scoped to `DateError` and never abort the cleaning stage for a
-  parsing problem [1].
+## Documentation alignment
 
-# Citations
+`ARCHITECTURE.md` and the `DateNormalizerConfig` comments now describe the
+original-header no-key behavior and asynchronous `date_<index>` fallback,
+matching the executable adapter and cleaner.[^architecture][^date-rs][^report-cleaning-rs]
 
-[1] `pdf_pipeline/tbel-pdf/src/date.rs` — `DateNormalizer`, `RuleBasedDateNormalizer`, `StubDateNormalizer`, `DateError`, config.
-[2] `pdf_pipeline/tbel-pdf/src/report_cleaning.rs` — `normalize_date_header` rule-based fallback.
-[3] `README.md` — `MM.YYYY` normalized reporting period contract.
+[^date-rs]: DateNormalizer, Mistral-backed adapter, retries, cache, and stub
+[^report-cleaning-rs]: Synchronous month mapping and asynchronous date fallback
+[^commands-pipeline-rs]: Production CLI date-normalizer construction and async cleaning
+[^date-prompt]: Mistral date-extraction prompt and output rules
+[^wasm-bridge-rs]: Wasm path without date normalization
+[^readme]: Business MM.YYYY output convention
+[^architecture]: Architecture guidance aligned with executable date behavior
